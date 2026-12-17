@@ -1,116 +1,96 @@
-#
-# This is a Shiny web application. You can run the application by clicking
-# the 'Run App' button above.
-#
-# Find out more about building applications with Shiny here:
-#
-#    https://shiny.posit.co/
-#
-
 library(shiny)
+library(dplyr)
 library(ggplot2)
-library(tidyverse)
 library(usmap)
-#import data
-data <- read.csv("~/Desktop/obesity_clean.csv")
+library(scales)
 
-strat.cat <- setdiff(unique(data$stratificationcategory1), "Total")
-year.range <- range(data$yearstart)
-# Define UI for application that draws a histogram
+obesity <- read.csv("data/obesity_clean.csv", stringsAsFactors = FALSE)
+
+strat_categories <- setdiff(unique(obesity$strat_category), "Total")
+year_range <- range(obesity$year)
 
 ui <- fluidPage(
+  titlePanel("Adult Obesity Prevalence & Demographic Disparities (BRFSS, 2011-2024)"),
 
-    # Application title
-    titlePanel("Adult Obesity (BRFSS, 2011 - 2024)"),
+  sidebarLayout(
+    sidebarPanel(
+      sliderInput("year", "Year",
+                  min = year_range[1], max = year_range[2],
+                  value = year_range[2], step = 1, sep = ""),
+      selectInput("strat_category", "Demographic lens",
+                  choices = strat_categories, selected = "Income"),
+      helpText("The map and national trend use the overall (Total) rate for the selected year. ",
+               "The Breakdown and Disparity Over Time tabs apply the demographic lens above ",
+               "(Disparity Over Time ignores the year slider, since it plots all years at once).")
+    ),
 
-    # Sidebar with a slider input for number of bins 
-    sidebarLayout(
-        sidebarPanel(
-            sliderInput("yearstart",
-                        "Year",
-                        min =year.range[1],
-                        max = year.range[2],
-                        value = year.range[2], 
-                        step = 1, 
-                        sep = ""),
-            selectInput("strat.cat", "Demographic lens", 
-                        choices = strat.cat, selected = "Income"), 
-        ),
-         
-        # Show a plot of the generated distribution
-        mainPanel(
-           tabsetPanel(
-             tabPanel("Map", plotOutput("mapPlot")),
-             tabPanel("Trend Over Time", plotOutput("trendPlot")), 
-             tabPanel("Demographic Breakdown", plotOutput("breakdownPlot")), 
-             tabPanel("Disparity Over Time", plotOutput('timePlot'))
-           )
-        )
+    mainPanel(
+      tabsetPanel(
+        tabPanel("Map", plotOutput("mapPlot", height = "500px")),
+        tabPanel("Trend Over Time", plotOutput("trendPlot", height = "500px")),
+        tabPanel("Demographic Breakdown", plotOutput("breakdownPlot", height = "500px")),
+        tabPanel("Disparity Over Time", plotOutput("disparityPlot", height = "500px"))
+      )
     )
+  )
 )
 
-# Define server logic required to draw a histogram
-server <- function(input, output,session) {
-  
-  output$mapPlot <- renderPlot(({
-    plot.data <- data %>% 
-      filter(stratificationcategory1 == "Total", 
-             yearstart == input$yearstart) %>%
-      select(state = locationdesc, data_value)
-    
-    plot_usmap(data = plot.data, values = "data_value", 
-               regions = "state") + 
-      scale_fill_continuous(low = "green", high = "red", 
-                            name = "Obesity Percentage") + 
-      labs(title = paste("Obesity Prevalence by State", input$yearstart))
-  }))
-  
-  output$trendPlot <- renderPlot(({
-    plot.data <- data %>%
-      filter(stratificationcategory1 == "Total") %>%
-      group_by(yearstart) %>%
-      summarise(mean = mean(data_value))
-    
-    ggplot(plot.data, aes(x = yearstart, y = mean)) +
-      geom_line(color = "red", linewidth = 1) + 
-      geom_point(color = "red", size = 2) + 
-      labs(title = "National Average Obesity Prevalence Over Time", 
-           x = "Year", 
-           y = "Obesity Percentage")
-  }))
-  
-  output$breakdownPlot <- renderPlot(({
-    plot.data <- data %>% 
-      filter(stratificationcategory1 == input$strat.cat, 
-             yearstart == input$yearstart) %>%
-      group_by(stratification1) %>%
-      summarize(mean = mean(data_value)) %>%
-      arrange(mean)
-    
-    ggplot(plot.data, aes(x = reorder(stratification1, mean),
-                          y = mean)) + 
-      geom_col(fill = "steelblue") + 
-      labs(title = paste("Obesity by ", input$strat.cat, " - ", 
-                        input$yearstart), 
-           x = NULL, 
-           y = "Obesity Percentage")
-  }))
-  
-  output$timePlot <- renderPlot(({
-    plot.data <- data %>%
-      filter(stratificationcategory1 == input$strat.cat) %>%
-      group_by(yearstart, stratification1) %>%
-      summarize(mean = mean(data_value), .groups = "drop")
-    
-    ggplot(plot.data, aes(x = yearstart, y = mean, color = stratification1)) +
-      geom_line(linewidth = 1) + 
-      geom_point(size = 2) + 
-      labs(title = paste("Obesity Trends by ", input$strat.cat, "(2011-2024)"), 
-           x = "Year", 
-           y = "Obesity Percentage", 
-           color = input$strat.cat)
-  }))
+server <- function(input, output, session) {
+
+  output$mapPlot <- renderPlot({
+    plot_data <- obesity %>%
+      filter(strat_category == "Total", year == input$year) %>%
+      select(state, value)
+
+    plot_usmap(data = plot_data, values = "value", regions = "states") +
+      scale_fill_continuous(low = "#fee8c8", high = "#7f0000",
+                             name = "Obesity %", label = comma) +
+      labs(title = paste("Adult Obesity Prevalence by State,", input$year)) +
+      theme(legend.position = "right")
+  })
+
+  output$trendPlot <- renderPlot({
+    plot_data <- obesity %>%
+      filter(strat_category == "Total") %>%
+      group_by(year) %>%
+      summarize(mean_value = mean(value))
+
+    ggplot(plot_data, aes(x = year, y = mean_value)) +
+      geom_line(color = "#7f0000", linewidth = 1) +
+      geom_point(color = "#7f0000", size = 2) +
+      labs(title = "National Average Adult Obesity Prevalence Over Time",
+           x = "Year", y = "Obesity %") +
+      theme_minimal(base_size = 14)
+  })
+
+  output$breakdownPlot <- renderPlot({
+    plot_data <- obesity %>%
+      filter(strat_category == input$strat_category, year == input$year) %>%
+      group_by(strat_value) %>%
+      summarize(mean_value = mean(value)) %>%
+      arrange(mean_value)
+
+    ggplot(plot_data, aes(x = reorder(strat_value, mean_value), y = mean_value)) +
+      geom_col(fill = "#7f0000") +
+      coord_flip() +
+      labs(title = paste("Obesity Prevalence by", input$strat_category, "-", input$year),
+           x = NULL, y = "Obesity %") +
+      theme_minimal(base_size = 14)
+  })
+
+  output$disparityPlot <- renderPlot({
+    plot_data <- obesity %>%
+      filter(strat_category == input$strat_category) %>%
+      group_by(year, strat_value) %>%
+      summarize(mean_value = mean(value), .groups = "drop")
+
+    ggplot(plot_data, aes(x = year, y = mean_value, color = strat_value)) +
+      geom_line(linewidth = 1) +
+      geom_point(size = 1.5) +
+      labs(title = paste("Obesity Prevalence Trend by", input$strat_category, "(2011-2024)"),
+           x = "Year", y = "Obesity %", color = input$strat_category) +
+      theme_minimal(base_size = 14)
+  })
 }
 
-# Run the application 
-shinyApp(ui = ui, server = server)
+shinyApp(ui, server)
